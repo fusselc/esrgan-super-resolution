@@ -8,7 +8,7 @@ model:
   nb: 23
   gc: 32
   scale: 4
-  checkpoint: ""                # Path to model checkpoint (.pth file); empty = random weights
+  checkpoint: ""                # Path to model checkpoint (.pth file). Empty = random weights. A missing file is an error.
 
 # ─── Input/Output ─────────────────────────────────────────────────────────────
 io:

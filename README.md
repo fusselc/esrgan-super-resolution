@@ -5,7 +5,7 @@
 [![CI](https://github.com/fusselc/esrgan-super-resolution/actions/workflows/ci.yml/badge.svg)](https://github.com/fusselc/esrgan-super-resolution/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**Educational PyTorch reimplementation of ESRGAN** — a modular, config-driven super-resolution pipeline featuring perceptual + adversarial losses and tiled inference. Designed for real-world super-resolution tasks including astronomical imagery and historical photo restoration.
+**Educational PyTorch reimplementation of ESRGAN** — a modular, config-driven super-resolution pipeline featuring perceptual + adversarial losses and tiled inference.
 
 ---
 
@@ -45,7 +45,14 @@ esrgan-super-resolution/
 │   ├── test_rrdb_net.py
 │   ├── test_discriminator.py
 │   ├── test_losses.py
-│   └── test_inference.py
+│   ├── test_inference.py
+│   ├── test_train_resume.py
+│   ├── test_demo_data.py
+│   └── test_notebooks.py
+├── scripts/
+│   ├── prepare_demo_data.py
+│   ├── train_quick_demo.py
+│   └── generate_results_gallery.py
 ├── data/
 │   └── sample/           # Place training HR images here
 ├── .github/workflows/
@@ -100,6 +107,14 @@ python -m src.train --config configs/train_config.yaml --no-debug
 
 Checkpoints are saved to `checkpoints/` at configurable intervals.
 
+Resume GAN training from a saved checkpoint with `--resume`. A valid resume
+path skips PSNR pretraining and continues from the stored iteration. A missing
+resume path raises an error instead of starting a new run.
+
+```bash
+python -m src.train --config configs/train_config.yaml --resume checkpoints/gan_iter_500.pth
+```
+
 ---
 
 ## Inference
@@ -113,6 +128,10 @@ python -m src.inference \
   --output results/ \
   --checkpoint checkpoints/final.pth
 ```
+
+If `--checkpoint` or `model.checkpoint` names a file that does not exist,
+inference exits with an error. Leave the checkpoint empty only when you
+intentionally want randomly initialized weights.
 
 ### Batch Processing (Directory)
 
@@ -179,7 +198,10 @@ Tests can run on CPU; runtime depends on the environment.
 ## Notebooks
 
 - `notebooks/demo_upscale.ipynb` — Load a model, run inference, and visualize results
-- `notebooks/astronomy_pipeline.ipynb` — End-to-end super-resolution pipeline for telescope imagery
+- `notebooks/astronomy_pipeline.ipynb` — End-to-end super-resolution pipeline for simulated telescope imagery
+
+Start Jupyter from the repository root or from `notebooks/`. Both notebooks
+locate the repository root and load checkpoints and sample images from there.
 
 ---
 

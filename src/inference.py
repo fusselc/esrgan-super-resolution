@@ -158,8 +158,13 @@ def build_model(cfg: dict, device: torch.device) -> RRDBNet:
     ).to(device)
     model.eval()
 
-    checkpoint_path = model_cfg.get("checkpoint", "")
-    if checkpoint_path and os.path.isfile(checkpoint_path):
+    checkpoint_path = (model_cfg.get("checkpoint") or "").strip()
+    if checkpoint_path:
+        if not os.path.isfile(checkpoint_path):
+            raise FileNotFoundError(
+                f"Checkpoint not found: {checkpoint_path}. "
+                "Provide a valid path, or leave checkpoint empty to use random weights."
+            )
         ckpt = torch.load(checkpoint_path, map_location=device)
         state_dict = ckpt.get("generator", ckpt)
         model.load_state_dict(state_dict, strict=True)

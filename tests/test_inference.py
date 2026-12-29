@@ -18,7 +18,7 @@ from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from src.rrdb_net import RRDBNet
-from src.inference import tiled_upscale, run_inference, build_model
+from src.inference import tiled_upscale, run_inference, build_model, process_image
 
 
 def make_small_model(scale: int = 4) -> RRDBNet:
@@ -142,8 +142,6 @@ class TestInferenceWithSavedImage:
 
     def test_process_image_saves_file(self):
         """run_inference + save produces an output file."""
-        from src.inference import process_image
-
         model = make_small_model(scale=4)
         device = torch.device("cpu")
         cfg = make_cfg(scale=4)
@@ -159,7 +157,36 @@ class TestInferenceWithSavedImage:
             process_image(model, input_path, output_path, cfg, device)
 
             assert os.path.exists(output_path), "Output file was not created"
-            result = Image.open(output_path)
-            assert result.size == (128, 128), (
-                f"Expected 128x128, got {result.size}"
-            )
+            with Image.open(output_path) as result:
+                assert result.size == (128, 128), (
+                    f"Expected 128x128, got {result.size}"
+                )
+
+
+class TestCheckpointLoading:
+    """Checkpoint path handling for build_model."""
+
+    def test_empty_checkpoint_uses_random_weights(self, capsys):
+        cfg = make_cfg()
+        cfg["model"]["checkpoint"] = ""
+        model = build_model(cfg, torch.device("cpu"))
+        captured = capsys.readouterr()
+        assert "random weights" in captured.out
+        assert isinstance(model, RRDBNet)
+
+    def test_missing_explicit_checkpoint_raises(self, tmp_path):
+        cfg = make_cfg()
+        cfg["model"]["checkpoint"] = str(tmp_path / "missing.pth")
+        with pytest.raises(FileNotFoundError, match="Checkpoint not found"):
+            build_model(cfg, torch.device("cpu"))
+
+    def test_existing_checkpoint_is_loaded(self, tmp_path):
+        cfg = make_cfg()
+        source = make_small_model()
+        ckpt_path = tmp_path / "generator.pth"
+        torch.save({"generator": source.state_dict()}, ckpt_path)
+        cfg["model"]["checkpoint"] = str(ckpt_path)
+
+        loaded = build_model(cfg, torch.device("cpu"))
+        for key, value in source.state_dict().items():
+            assert torch.equal(loaded.state_dict()[key], value)
