@@ -4,7 +4,6 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-1.13%2B-ee4c2c?logo=pytorch)](https://pytorch.org/)
 [![CI](https://github.com/fusselc/esrgan-super-resolution/actions/workflows/ci.yml/badge.svg)](https://github.com/fusselc/esrgan-super-resolution/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Model%20coming%20soon-yellow)](https://huggingface.co/)
 
 **Educational PyTorch reimplementation of ESRGAN** — a modular, config-driven super-resolution pipeline featuring perceptual + adversarial losses and tiled inference. Designed for real-world super-resolution tasks including astronomical imagery and historical photo restoration.
 
@@ -19,7 +18,7 @@
 - **VGG perceptual loss** extracted before activation (conv5_4 feature maps)
 - **Two-phase training**: PSNR pretraining followed by GAN fine-tuning
 
-This repository is an educational, research-grade baseline suitable for extensions such as Real-ESRGAN and SwinIR.
+This repository is an educational, experimental baseline suitable for extensions such as Real-ESRGAN and SwinIR.
 
 ---
 
@@ -173,7 +172,7 @@ tiling:
 pytest tests/ -v
 ```
 
-All tests run on CPU and complete in under 2 minutes.
+Tests can run on CPU; runtime depends on the environment.
 
 ---
 
@@ -184,42 +183,27 @@ All tests run on CPU and complete in under 2 minutes.
 
 ---
 
-## Results
+## Reproducible synthetic demo
 
-> **4× super-resolution on astronomical and historical images** — trained
-> with a quick demo run (500 PSNR + 300 GAN iterations), showcasing the ESRGAN pipeline.
-
-Run the demo pipeline to regenerate these results:
+No pretrained demo checkpoint or gallery metrics are published here yet. Generate
+original geometric images with disjoint training and validation seeds:
 
 ```bash
-python scripts/train_quick_demo.py && python scripts/generate_results_gallery.py
+python scripts/prepare_demo_data.py
+python scripts/train_quick_demo.py --data-dir data/demo/train
+python scripts/generate_results_gallery.py --data-dir data/demo/validation
 ```
 
-| Image | PSNR (dB) | SSIM | LPIPS ↓ |
-|-------|-----------|------|---------|
-| sample_01 | — | — | — |
-| sample_02 | — | — | — |
-| sample_03 | — | — | — |
-| sample_04 | — | — | — |
+The fixture generator writes a provenance manifest with seeds and SHA-256 checksums.
+The default training run uses 500 PSNR and 300 GAN iterations; GPU acceleration is
+recommended and VGG weights may be downloaded on first use. The gallery compares
+ESRGAN and bicubic against held-out HR originals and writes local images and
+`results/gallery_readme.md`. Generated outputs are ignored by Git. No quality
+measurements are claimed until the demo is run, and synthetic textures do not
+establish astronomical accuracy or historical fidelity.
 
-> _Metrics are computed against the bicubic-downsampled LR→HR round-trip.
-> After running the pipeline the table above is replaced by
-> `results/gallery_readme.md` with real numbers._
-
-### Before / After Gallery
-
-<img src="results/gallery/sample_01_comparison.png" alt="sample_01 — LR vs ESRGAN SR" width="100%">
-<img src="results/gallery/sample_02_comparison.png" alt="sample_02 — LR vs ESRGAN SR" width="100%">
-<img src="results/gallery/sample_03_comparison.png" alt="sample_03 — LR vs ESRGAN SR" width="100%">
-<img src="results/gallery/sample_04_comparison.png" alt="sample_04 — LR vs ESRGAN SR" width="100%">
-
-> _After running the pipeline, composite PNG files are written to `results/gallery/`._
-
----
-
-## Example Outputs
-
-*(Run the demo pipeline to generate real Before/After composites in `results/gallery/`.)*
+Use independently held-out, appropriately licensed images for a real benchmark.
+GAN output can invent plausible features; never use it as scientific ground truth.
 
 ---
 

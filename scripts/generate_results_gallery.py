@@ -18,7 +18,6 @@ import argparse
 import os
 import sys
 import textwrap
-import urllib.request
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -44,26 +43,6 @@ DEMO_CHECKPOINT = "checkpoints/esrgan_demo_4x.pth"
 INFERENCE_CONFIG = "configs/inference_config.yaml"
 GALLERY_DIR = "results/gallery"
 GALLERY_MD_PATH = "results/gallery_readme.md"
-
-# Public-domain test images to download when data/sample/ is empty
-FALLBACK_IMAGES = [
-    (
-        "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/Bikesgray.jpg/320px-Bikesgray.jpg",
-        "bikes.jpg",
-    ),
-    (
-        "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a7/Camponotus_flavomarginatus_ant.jpg/320px-Camponotus_flavomarginatus_ant.jpg",
-        "ant.jpg",
-    ),
-    (
-        "https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/PNG_transparency_demonstration_1.png/280px-PNG_transparency_demonstration_1.png",
-        "transparency_demo.png",
-    ),
-    (
-        "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d9/Collage_of_Nine_Dogs.jpg/320px-Collage_of_Nine_Dogs.jpg",
-        "dogs.jpg",
-    ),
-]
 
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".webp"}
 
@@ -122,39 +101,15 @@ def _collect_sample_images(data_dir: str, max_images: int = 6) -> List[Path]:
     return paths[:max_images]
 
 
-def _download_fallback_images(dest_dir: str) -> List[Path]:
-    """Download a small set of public-domain test images."""
-    dest = Path(dest_dir)
-    dest.mkdir(parents=True, exist_ok=True)
-    downloaded: List[Path] = []
-    for url, fname in FALLBACK_IMAGES:
-        out_path = dest / fname
-        if not out_path.exists():
-            print(f"Downloading fallback image: {fname} …")
-            try:
-                urllib.request.urlretrieve(url, str(out_path))
-                downloaded.append(out_path)
-                print(f"  ✓ {out_path}")
-            except Exception as exc:
-                print(f"  ✗ Failed ({exc})")
-        else:
-            downloaded.append(out_path)
-    return downloaded
-
-
 def _ensure_images(data_dir: str, max_images: int = 6) -> List[Path]:
-    """Return available images, downloading fallbacks if needed."""
+    """Return explicit held-out images; never download unverified media."""
     paths = _collect_sample_images(data_dir, max_images)
     if not paths:
-        print(f"No images found in '{data_dir}'. Downloading fallback test images …")
-        fallback_dir = str(_REPO_ROOT / "data" / "sample_fallback")
-        paths = _download_fallback_images(fallback_dir)
-    if not paths:
         raise RuntimeError(
-            "Could not obtain any test images. "
-            "Please place images in data/sample/ and re-run."
+            f"No validation images found in {data_dir}. "
+            "Run scripts/prepare_demo_data.py or supply held-out HR images."
         )
-    return paths[:max_images]
+    return paths
 
 
 # ---------------------------------------------------------------------------
@@ -313,17 +268,17 @@ def _generate_markdown(rows: list, gallery_dir_rel: str) -> str:
     md_lines = [
         "## Results",
         "",
-        "> **4× super-resolution on astronomical and historical images** — "
-        "trained with a quick demo run (500 PSNR + 300 GAN iterations), showcasing the ESRGAN pipeline.",
+        "> Results of the supplied checkpoint on the selected held-out HR images. "
+        "Synthetic fixtures are a pipeline check, not a scientific or restoration benchmark.",
         "",
-        "| Image | PSNR (dB) | SSIM | LPIPS ↓ |",
-        "|-------|-----------|------|---------|",
+        "| Image | ESRGAN PSNR (dB) | ESRGAN SSIM | Bicubic PSNR (dB) | Bicubic SSIM | LPIPS ↓ |",
+        "|-------|-----------|------|-----------|------|---------|",
     ]
     for row in rows:
         psnr_s = _fmt(row["psnr"], ".2f")
         ssim_s = _fmt(row["ssim"], ".4f")
         lpips_s = _fmt(row["lpips"], ".4f")
-        md_lines.append(f"| {row['name']} | {psnr_s} | {ssim_s} | {lpips_s} |")
+        md_lines.append(f"| {row['name']} | {psnr_s} | {ssim_s} | {_fmt(row['bicubic_psnr'], '.2f')} | {_fmt(row['bicubic_ssim'], '.4f')} | {lpips_s} |")
 
     md_lines += ["", "### Before / After Gallery", ""]
     for row in rows:
@@ -338,7 +293,9 @@ def _generate_markdown(rows: list, gallery_dir_rel: str) -> str:
         "",
         "**One-liner to reproduce:**",
         "```bash",
-        "python scripts/train_quick_demo.py && python scripts/generate_results_gallery.py",
+        "python scripts/prepare_demo_data.py",
+        "python scripts/train_quick_demo.py --data-dir data/demo/train",
+        "python scripts/generate_results_gallery.py --data-dir data/demo/validation",
         "```",
     ]
     return "\n".join(md_lines) + "\n"
@@ -367,8 +324,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--data-dir",
         type=str,
-        default=str(_REPO_ROOT / "data" / "sample"),
-        help="Directory containing HR source images",
+        default=str(_REPO_ROOT / "data" / "demo" / "validation"),
+        help="Directory containing held-out HR source images (not training data)",
     )
     parser.add_argument(
         "--output-dir",
@@ -397,6 +354,9 @@ def main() -> None:
 
     with open(config_path, "r") as fh:
         cfg = yaml.safe_load(fh)
+
+    if not Path(args.checkpoint).is_file():
+        raise FileNotFoundError(f"Missing trained checkpoint: {args.checkpoint}")
 
     # Override checkpoint from CLI
     cfg["model"]["checkpoint"] = args.checkpoint
@@ -447,6 +407,8 @@ def main() -> None:
 
         # Quality metrics
         metrics = _compute_metrics(sr_tensor, hr_tensor, lpips_model, device)
+        baseline = _compute_metrics(_bicubic_upscale(lr_tensor, scale), hr_tensor, None, device)
+        metrics.update(bicubic_psnr=baseline["psnr"], bicubic_ssim=baseline["ssim"])
         print(
             f"   PSNR: {_fmt(metrics['psnr'], '.2f')} dB  "
             f"SSIM: {_fmt(metrics['ssim'], '.4f')}  "
@@ -465,7 +427,7 @@ def main() -> None:
     # Write Markdown
     # ------------------------------------------------------------------
     # Use a repo-root-relative path for images in the Markdown
-    gallery_dir_rel = os.path.relpath(str(out_dir), str(_REPO_ROOT))
+    gallery_dir_rel = os.path.relpath(str(out_dir), str(_REPO_ROOT / GALLERY_MD_PATH).rsplit(os.sep, 1)[0]).replace(os.sep, "/")
 
     md_content = _generate_markdown(rows, gallery_dir_rel)
 

@@ -211,3 +211,6 @@ checkpoints/
 runs/
 results/
 
+
+# Generated original demo fixtures
+data/demo/
