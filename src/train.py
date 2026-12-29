@@ -87,6 +87,80 @@ def load_checkpoint(
     return ckpt.get("iteration", 0)
 
 
+def resolve_resume_checkpoint(resume_path: str | None) -> str | None:
+    """Return a resume path, or raise if the caller supplied a missing file."""
+    if not resume_path:
+        return None
+    if not os.path.isfile(resume_path):
+        raise FileNotFoundError(f"Resume checkpoint not found: {resume_path}")
+    return resume_path
+
+
+def run_training_phases(
+    cfg: dict,
+    generator: RRDBNet,
+    discriminator: Discriminator,
+    optimizer_g: optim.Optimizer,
+    optimizer_d: optim.Optimizer,
+    dataloader: DataLoader,
+    device: torch.device,
+    psnr_iters: int,
+    gan_iters: int,
+    checkpoint_interval: int,
+    checkpoint_dir: str,
+    log_interval: int = 100,
+    resume_path: str | None = None,
+) -> int:
+    """
+    Run PSNR pretraining and GAN fine-tuning.
+
+    When ``resume_path`` is set, the checkpoint is loaded first, PSNR
+    pretraining is skipped, and GAN training continues from the saved
+    iteration. A missing resume path raises ``FileNotFoundError``.
+    """
+    start_iter = 0
+    resolved_resume = resolve_resume_checkpoint(resume_path)
+    if resolved_resume:
+        start_iter = load_checkpoint(
+            resolved_resume,
+            generator,
+            discriminator,
+            optimizer_g,
+            optimizer_d,
+            device,
+        )
+        print(f"Resumed from {resolved_resume} at iteration {start_iter}")
+        print("Skipping PSNR pretraining because a resume checkpoint was loaded.")
+    else:
+        train_psnr(
+            cfg=cfg,
+            generator=generator,
+            optimizer_g=optimizer_g,
+            dataloader=dataloader,
+            device=device,
+            num_iters=psnr_iters,
+            checkpoint_interval=checkpoint_interval,
+            checkpoint_dir=checkpoint_dir,
+            log_interval=log_interval,
+        )
+
+    train_gan(
+        cfg=cfg,
+        generator=generator,
+        discriminator=discriminator,
+        optimizer_g=optimizer_g,
+        optimizer_d=optimizer_d,
+        dataloader=dataloader,
+        device=device,
+        num_iters=gan_iters,
+        checkpoint_interval=checkpoint_interval,
+        checkpoint_dir=checkpoint_dir,
+        log_interval=log_interval,
+        start_iter=start_iter,
+    )
+    return start_iter
+
+
 def make_dataloader(cfg: dict) -> DataLoader:
     data_cfg = cfg["data"]
     dl_cfg = cfg["dataloader"]
@@ -254,7 +328,7 @@ def parse_args() -> argparse.Namespace:
         "--resume",
         type=str,
         default=None,
-        help="Path to checkpoint to resume GAN training from",
+        help="Path to a GAN checkpoint. Skips PSNR pretraining and continues from the saved iteration.",
     )
     parser.add_argument(
         "--no-debug",
@@ -266,6 +340,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    resolve_resume_checkpoint(args.resume)
 
     with open(args.config, "r") as f:
         cfg = yaml.safe_load(f)
@@ -312,28 +387,7 @@ def main() -> None:
 
     os.makedirs(checkpoint_dir, exist_ok=True)
 
-    # ── Phase 1: PSNR Pretraining ────────────────────────────────────────────
-    train_psnr(
-        cfg=cfg,
-        generator=generator,
-        optimizer_g=optimizer_g,
-        dataloader=dataloader,
-        device=device,
-        num_iters=psnr_iters,
-        checkpoint_interval=checkpoint_interval,
-        checkpoint_dir=checkpoint_dir,
-        log_interval=log_interval,
-    )
-
-    # ── Phase 2: GAN Fine-tuning ─────────────────────────────────────────────
-    start_iter = 0
-    if args.resume and os.path.isfile(args.resume):
-        start_iter = load_checkpoint(
-            args.resume, generator, discriminator, optimizer_g, optimizer_d, device
-        )
-        print(f"Resumed from {args.resume} at iteration {start_iter}")
-
-    train_gan(
+    run_training_phases(
         cfg=cfg,
         generator=generator,
         discriminator=discriminator,
@@ -341,11 +395,12 @@ def main() -> None:
         optimizer_d=optimizer_d,
         dataloader=dataloader,
         device=device,
-        num_iters=gan_iters,
+        psnr_iters=psnr_iters,
+        gan_iters=gan_iters,
         checkpoint_interval=checkpoint_interval,
         checkpoint_dir=checkpoint_dir,
         log_interval=log_interval,
-        start_iter=start_iter,
+        resume_path=args.resume,
     )
 
     # Save final checkpoint
